@@ -30,7 +30,7 @@
 1. Клонируйте репозиторий и перейдите в папку проекта в терминале:
 
    ```powershell
-   git clone https://github.com/Rinaze/team-finder-var3-v2
+   git clone https://github.com/Rinaze/team-finder-var3-v2.git
    cd team-finder-var3
    ```
 
