@@ -10,7 +10,6 @@ from django.urls import reverse_lazy
 from django.views.generic import DetailView, ListView
 
 from common.constants import ITEMS_PER_PAGE
-from common.pagination import get_page
 from .forms import LoginForm, ProfileEditForm, RegistrationForm
 from .models import User
 
@@ -25,11 +24,6 @@ class ParticipantListView(ListView):
 
     def get_queryset(self):
         return User.objects.filter(is_active=True)
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["page_obj"] = get_page(self.request, self.object_list, ITEMS_PER_PAGE)
-        return context
 
 
 class ProfileDetailView(DetailView):

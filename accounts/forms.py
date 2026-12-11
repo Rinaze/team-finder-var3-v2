@@ -4,6 +4,7 @@ from django import forms
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 
+from common.validators import validate_github_url
 from .models import User
 
 
@@ -69,9 +70,7 @@ class ProfileEditForm(forms.ModelForm):
         return self.cleaned_data["email"].lower()
 
     def clean_github_url(self):
-        url = self.cleaned_data.get("github_url", "").strip()
-        if url and not forms.URLField().clean(url).lower().startswith((
-            "https://github.com/", "http://github.com/"
-        )):
-            raise ValidationError("Укажите ссылку на GitHub-профиль или репозиторий.")
-        return url
+        return validate_github_url(
+            self.cleaned_data.get("github_url", ""),
+            error_message="Укажите ссылку на GitHub-профиль или репозиторий.",
+        )

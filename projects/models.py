@@ -3,13 +3,15 @@
 from django.conf import settings
 from django.db import models
 
-from common.constants import SKILL_NAME_MAX_LENGTH, PROJECT_TITLE_MAX_LENGTH, PROJECT_STATUS_MAX_LENGTH
+from common.constants import PROJECT_TITLE_MAX_LENGTH, SKILL_NAME_MAX_LENGTH
 
 
 class Skill(models.Model):
     """A technology or competency tag attached to a project."""
 
-    name = models.CharField("Название навыка", max_length=SKILL_NAME_MAX_LENGTH, unique=True)
+    name = models.CharField(
+        "Название навыка", max_length=SKILL_NAME_MAX_LENGTH, unique=True
+    )
 
     class Meta:
         verbose_name = "навык"
@@ -34,18 +36,27 @@ class Project(models.Model):
     description = models.TextField("Описание проекта", blank=True)
     github_url = models.URLField("Ссылка на GitHub репозиторий", blank=True)
     author = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
-        related_name="projects", verbose_name="Автор",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="projects",
+        verbose_name="Автор",
     )
     status = models.CharField(
-        "Статус", max_length=PROJECT_STATUS_MAX_LENGTH,
-        choices=STATUS_CHOICES, default=STATUS_OPEN,
+        "Статус",
+        max_length=max(len(status_code) for status_code, _ in STATUS_CHOICES),
+        choices=STATUS_CHOICES,
+        default=STATUS_OPEN,
     )
     skills = models.ManyToManyField(
-        Skill, related_name="projects", blank=True, verbose_name="Необходимые навыки",
+        Skill,
+        related_name="projects",
+        blank=True,
+        verbose_name="Необходимые навыки",
     )
     members = models.ManyToManyField(
-        settings.AUTH_USER_MODEL, related_name="joined_projects", blank=True,
+        settings.AUTH_USER_MODEL,
+        related_name="joined_projects",
+        blank=True,
         verbose_name="Участники",
     )
     created_at = models.DateTimeField("Дата публикации", auto_now_add=True)

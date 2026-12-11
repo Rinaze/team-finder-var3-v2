@@ -1,8 +1,8 @@
 """Forms for creating and editing projects."""
 
 from django import forms
-from django.core.exceptions import ValidationError
 
+from common.validators import validate_github_url
 from .models import Project
 
 
@@ -19,9 +19,7 @@ class ProjectForm(forms.ModelForm):
         }
 
     def clean_github_url(self):
-        url = self.cleaned_data.get("github_url", "").strip()
-        if url and not url.lower().startswith((
-            "https://github.com/", "http://github.com/"
-        )):
-            raise ValidationError("Укажите ссылку на GitHub-репозиторий.")
-        return url
+        return validate_github_url(
+            self.cleaned_data.get("github_url", ""),
+            error_message="Укажите ссылку на GitHub-репозиторий.",
+        )

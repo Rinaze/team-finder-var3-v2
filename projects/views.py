@@ -1,5 +1,7 @@
 """Views for project pages and variant 3 skill management."""
 
+from http import HTTPStatus
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -7,8 +9,8 @@ from django.db.models import Count
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.generic import CreateView, DetailView, ListView, UpdateView
 from django.views.decorators.http import require_http_methods, require_POST
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from common.constants import ITEMS_PER_PAGE
 from common.pagination import get_page
@@ -41,8 +43,11 @@ class ProjectListView(ListView):
             "page_obj": get_page(self.request, self.object_list, ITEMS_PER_PAGE),
             "all_skills": Skill.objects.annotate(usage=Count("projects")).filter(usage__gt=0),
             "active_skill": getattr(self, "active_skill", ""),
-            "favorite_ids": set(self.request.user.favorites.values_list("id", flat=True))
-            if self.request.user.is_authenticated else set(),
+            "favorite_ids": (
+                set(self.request.user.favorites.values_list("id", flat=True))
+                if self.request.user.is_authenticated
+                else set()
+            ),
         })
         return context
 
@@ -76,13 +81,15 @@ class ProjectDetailView(DetailView):
     pk_url_kwarg = "project_pk"
     template_name = "projects/project_detail.html"
     context_object_name = "project"
-    queryset = Project.objects.select_related("author").prefetch_related("skills", "members")
+    queryset = (
+        Project.objects.select_related("author").prefetch_related("skills", "members")
+    )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         project = self.object
-        context["is_owner"] = self.request.user.is_authenticated and (
-            project.author == self.request.user or self.request.user.is_staff
+        context["is_owner"] = (
+            self.request.user.is_authenticated and project.author == self.request.user
         )
         context["is_favorite"] = (
             self.request.user.is_authenticated
@@ -105,7 +112,10 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
         for skill_name in self.request.POST.getlist("skills_list"):
             skill_name = skill_name.strip()
             if skill_name:
-                skill, _ = Skill.objects.get_or_create(name__iexact=skill_name, defaults={"name": skill_name})
+                skill, _ = Skill.objects.get_or_create(
+                    name__iexact=skill_name,
+                    defaults={"name": skill_name},
+                )
                 self.object.skills.add(skill)
         messages.success(self.request, "Проект опубликован.")
         return response
@@ -114,12 +124,16 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
         return reverse("projects:detail", kwargs={"project_pk": self.object.pk})
 
     def form_invalid(self, form):
-        self.extra_context = {"draft_skills": [s.strip() for s in self.request.POST.getlist("skills_list") if s.strip()]}
+        self.extra_context = {
+            "draft_skills": [
+                s.strip() for s in self.request.POST.getlist("skills_list") if s.strip()
+            ]
+        }
         return super().form_invalid(form)
 
 
 class ProjectUpdateView(LoginRequiredMixin, UpdateView):
-    """Editing an existing project (owner or staff only)."""
+    """Editing an existing project (owner only)."""
 
     model = Project
     form_class = ProjectForm
@@ -129,7 +143,7 @@ class ProjectUpdateView(LoginRequiredMixin, UpdateView):
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated:
             self.object = self.get_object()
-            if self.object.author != request.user and not request.user.is_staff:
+            if self.object.author != request.user:
                 return HttpResponseForbidden("Редактировать может только автор проекта.")
         return super().dispatch(request, *args, **kwargs)
 
@@ -154,6 +168,9 @@ def complete_project_view(request, project_pk):
     project = get_object_or_404(Project, pk=project_pk)
     if project.author != request.user:
         return HttpResponseForbidden("Завершить проект может только его автор.")
+    if project.status == Project.STATUS_CLOSED:
+        messages.info(request, "Проект уже завершён.")
+        return redirect("projects:detail", project_pk=project_pk)
     project.status = Project.STATUS_CLOSED
     project.save(update_fields=["status", "updated_at"])
     messages.success(request, "Проект помечен как завершённый.")
@@ -167,6 +184,9 @@ def reopen_project_view(request, project_pk):
     project = get_object_or_404(Project, pk=project_pk)
     if project.author != request.user:
         return HttpResponseForbidden("Открыть проект может только его автор.")
+    if project.status == Project.STATUS_OPEN:
+        messages.info(request, "Проект уже открыт.")
+        return redirect("projects:detail", project_pk=project_pk)
     project.status = Project.STATUS_OPEN
     project.save(update_fields=["status", "updated_at"])
     messages.success(request, "Проект снова открыт для набора команды.")
@@ -179,7 +199,7 @@ def join_project_view(request, project_pk):
     """Joining a project (adds the user to members)."""
     project = get_object_or_404(Project, pk=project_pk)
     if project.author == request.user:
-        return HttpResponseForbidden("Автор не может присоединиться к своему проекту.")
+        return HttpResponseForbidden("Вы уже являетесь автором этого проекта.")
     if project.status != Project.STATUS_OPEN:
         return HttpResponseForbidden("Набор в проект уже закрыт.")
     if project.members.filter(pk=request.user.pk).exists():
@@ -215,7 +235,9 @@ def toggle_favorite_view(request, project_pk):
     is_favorite = not is_favorite
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return JsonResponse({"status": "ok", "is_favorite": is_favorite})
-    return redirect(request.POST.get("next", request.META.get("HTTP_REFERER", reverse("projects:detail", kwargs={"project_pk": project_pk}))))
+    fallback_url = reverse("projects:detail", kwargs={"project_pk": project_pk})
+    next_url = request.POST.get("next", request.META.get("HTTP_REFERER", fallback_url))
+    return redirect(next_url)
 
 
 @login_required
@@ -233,7 +255,10 @@ def skill_add_view(request):
     """Attach a skill to a project (owner only)."""
     project = get_object_or_404(Project, pk=request.POST.get("project_id"))
     if project.author != request.user:
-        return JsonResponse({"error": "Только автор может управлять навыками проекта."}, status=403)
+        return JsonResponse(
+            {"error": "Только автор может управлять навыками проекта."},
+            status=HTTPStatus.FORBIDDEN,
+        )
     name = request.POST.get("name", "").strip()
     skill_id = request.POST.get("skill_id")
     if skill_id:
@@ -241,7 +266,7 @@ def skill_add_view(request):
     elif name:
         skill, _ = Skill.objects.get_or_create(name__iexact=name, defaults={"name": name})
     else:
-        return JsonResponse({"error": "Укажите навык."}, status=400)
+        return JsonResponse({"error": "Укажите навык."}, status=HTTPStatus.BAD_REQUEST)
     project.skills.add(skill)
     return JsonResponse({"id": skill.pk, "name": skill.name, "status": "ok"})
 
@@ -252,7 +277,10 @@ def skill_remove_view(request):
     """Detach a skill from a project (owner only)."""
     project = get_object_or_404(Project, pk=request.POST.get("project_id"))
     if project.author != request.user:
-        return JsonResponse({"error": "Только автор может управлять навыками проекта."}, status=403)
+        return JsonResponse(
+            {"error": "Только автор может управлять навыками проекта."},
+            status=HTTPStatus.FORBIDDEN,
+        )
     skill = get_object_or_404(Skill, pk=request.POST.get("skill_id"))
     project.skills.remove(skill)
     return JsonResponse({"status": "ok"})
